@@ -52,6 +52,10 @@ scripts/
   run-claude-anthropic.sh   Linux / macOS shortcut wrapper
   run-claude-deepseek.sh    Linux / macOS shortcut wrapper
   claude-common.ps1         Shared PowerShell helpers (locates the Claude Code binary)
+  setup-claude-desktop.ps1  Windows: configure Claude Desktop app for DeepSeek + browser/extensions + desktop launchers
+  run-claude-desktop.ps1    Windows: launch Claude Desktop in anthropic|deepseek mode
+  run-claude-desktop-anthropic.ps1
+  run-claude-desktop-deepseek.ps1
 ```
 
 ## Prerequisites
@@ -147,6 +151,41 @@ Use `--` before Claude Code flags when calling the main runner so the runner doe
 
 The shortcut wrappers (`run-claude-deepseek.ps1`, `run-claude-anthropic.ps1`, and the `.sh` equivalents) forward all arguments directly.
 
+## Claude Desktop app (Windows, optional)
+
+The Claude Code CLI launchers above do **not** launch the Claude Desktop app. Claude Desktop has its own third-party inference configuration under `%LOCALAPPDATA%\Claude-3p\configLibrary\`, and it can be launched in either mode:
+
+```powershell
+# Configure Claude Desktop for DeepSeek (one-time):
+# writes the gateway config, enables the built-in browser and installed desktop extensions,
+# creates launchers, and starts the app in DeepSeek mode.
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-claude-desktop.ps1 -AddToPath
+
+# Launch / switch modes (updates deploymentMode and restarts Claude Desktop if needed):
+claude-desktop-deepseek      # deploymentMode=3p, gateway -> https://api.deepseek.com/anthropic
+claude-desktop-anthropic     # deploymentMode=1p, standard Claude.ai sign-in
+```
+
+Direct scripts work too:
+
+```powershell
+.\scripts\run-claude-desktop-deepseek.ps1
+.\scripts\run-claude-desktop-anthropic.ps1
+```
+
+What `setup-claude-desktop.ps1` writes into the applied `configLibrary` entry:
+
+- Gateway provider `https://api.deepseek.com/anthropic`, Bearer auth, static API key (the app encrypts it with Windows DPAPI on launch).
+- Model list: `claude-opus-5-5` labeled **DeepSeek V4 Pro**, `claude-sonnet-5` labeled **DeepSeek V4.1 Flash** (DeepSeek maps `claude-opus*` to `deepseek-v4-pro` and the others to `deepseek-flash`).
+- `modelDiscoveryEnabled: false`, because DeepSeek has no `/anthropic/v1/models` endpoint.
+- `builtinBrowserEnabled: true` — in third-party mode Claude Desktop's built-in browser is **off by default**; enabling it gives Claude/you a browser in Cowork and Code.
+- `isDesktopExtensionEnabled: true` — in third-party mode installed desktop extensions (`.mcpb`/`.dxt`, such as Windows-MCP for computer use) are **off by default**; enabling it loads the ones already installed. Users cannot install new extensions while in third-party mode.
+- `deploymentMode: "3p"` (DeepSeek) or `"1p"` (Anthropic mode via the launcher).
+
+The `claude-desktop-*` launchers only restart Claude Desktop when the deployment mode has to change; if it is already running in the requested mode, they just activate it. Closing/restarting kills only the Claude Desktop app processes under `WindowsApps\Claude_*`, not Claude Code CLI sessions.
+
+> When you first use the built-in browser in DeepSeek mode, DeepSeek processes the pages/tool calls it receives. Public-site safety checks still go to `releases.claude.com`; private/localhost addresses are not sent there.
+
 ## Where the DeepSeek key lives
 
 The setup script stores the key **outside this repository**:
@@ -181,6 +220,7 @@ If none is found, the runner exits with an install hint. Setup can install Claud
 - Remove the launchers and stored key: delete `~/.claude-runners/`.
 - Remove the PATH entry if you added it: delete the `claude-code-runners` line from your shell rc file, or remove `%USERPROFILE%\.claude-runners\bin` from the Windows user `Path`.
 - No global Claude Code settings were modified, so there is nothing else to undo.
+- Claude Desktop: delete the DeepSeek entry from `%LOCALAPPDATA%\Claude-3p\configLibrary\` (or run `claude-desktop-anthropic` to switch back to Claude.ai sign-in).
 
 ## Troubleshooting
 
@@ -193,6 +233,8 @@ If none is found, the runner exits with an install hint. Setup can install Claud
 | Windows says scripts are blocked | Use `powershell -ExecutionPolicy Bypass -File .\scripts\run-claude.ps1 ...`, or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
 | Anthropic mode unexpectedly talks to DeepSeek | You bypassed the runner (`claude` directly) while DeepSeek variables were exported in that shell. Use `claude-anthropic` / the Anthropic runner, or open a fresh shell. |
 | `unrecognized_model` / "doesn't recognize the model" warning | Use the runner defaults (`claude-sonnet-5` etc., mapped by DeepSeek). Raw IDs like `deepseek-flash[1m]` are rejected or warned on newer Claude Code versions. |
+| Claude Desktop: "no browser tool" / "can't use computer" in DeepSeek mode | Third-party mode disables the built-in browser and desktop extensions by default. Rerun `setup-claude-desktop.ps1` (sets `builtinBrowserEnabled: true` and `isDesktopExtensionEnabled: true`), then fully restart Claude Desktop with `claude-desktop-deepseek`. Only extensions already installed before entering third-party mode are loaded. |
+| Claude Desktop launcher does nothing / wrong provider | The `claude-deepseek` / `claude-anthropic` commands are for the CLI only. Use the `claude-desktop-deepseek` / `claude-desktop-anthropic` launchers for the app. |
 
 ## Notes
 

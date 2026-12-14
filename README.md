@@ -239,5 +239,5 @@ If none is found, the runner exits with an install hint. Setup can install Claud
 ## Notes
 
 - This repository is not affiliated with Anthropic or DeepSeek.
-- Claude Desktop is a different application with its own third-party inference configuration; these scripts target the `claude` **Claude Code CLI**.
+- It covers both **Claude Code CLI** (`claude-deepseek` / `claude-anthropic`) and the **Claude Desktop app on Windows** (`claude-desktop-deepseek` / `claude-desktop-anthropic`, configured through Claude Desktop's third-party inference settings under `%LOCALAPPDATA%\Claude-3p\configLibrary\`).
 - Licensed under the MIT License.

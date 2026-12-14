@@ -1,0 +1,9 @@
+# Local secrets and generated config
+.env
+.env.*
+*.key
+.claude-runners/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

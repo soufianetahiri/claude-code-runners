@@ -106,11 +106,25 @@ $entryId = $null
 if (Test-Path -LiteralPath $metaPath) {
     try {
         $meta = [System.IO.File]::ReadAllText($metaPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        $candidate = [string]$meta.appliedId
-        if ($candidate -match '^[a-f0-9-]{36}$') {
-            $candidatePath = Join-Path $lib "$candidate.json"
+        if ($null -ne $meta.entries) {
+            foreach ($e in @($meta.entries)) {
+                if ($e.name -eq 'DeepSeek' -and [string]$e.id -match '^[a-f0-9-]{36}$') { $entryId = [string]$e.id; break }
+            }
+        }
+        if (-not $entryId) {
+            # Legacy single-entry config: adopt the applied entry only if it is actually DeepSeek.
+            $candidate = [string]$meta.appliedId
+            if ($candidate -match '^[a-f0-9-]{36}$') {
+                $candidatePath = Join-Path $lib "$candidate.json"
+                if (Test-Path -LiteralPath $candidatePath) {
+                    $candidateEntry = [System.IO.File]::ReadAllText($candidatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                    if ([string]$candidateEntry.inferenceGatewayBaseUrl -match 'api\.deepseek\.com') { $entryId = $candidate }
+                }
+            }
+        }
+        if ($entryId) {
+            $candidatePath = Join-Path $lib "$entryId.json"
             if (Test-Path -LiteralPath $candidatePath) {
-                $entryId = $candidate
                 $entry = [System.IO.File]::ReadAllText($candidatePath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
             }
         }
@@ -120,20 +134,26 @@ if (Test-Path -LiteralPath $metaPath) {
 }
 if (-not $entry) {
     $entry = [pscustomobject]@{}
-    $entryId = [guid]::NewGuid().ToString()
-    $meta = [pscustomobject]@{
-        appliedId = $entryId
-        entries = @([pscustomobject]@{ id = $entryId; name = 'DeepSeek' })
+    if (-not $entryId) { $entryId = [guid]::NewGuid().ToString() }
+    if ($null -eq $meta) {
+        $meta = [pscustomobject]@{
+            appliedId = $entryId
+            entries = @([pscustomobject]@{ id = $entryId; name = 'DeepSeek' })
+        }
     }
-} else {
-    if ($null -eq $meta.entries) { $meta | Add-Member -NotePropertyName 'entries' -NotePropertyValue @() -Force }
-    $entries = @($meta.entries)
-    if (-not ($entries | Where-Object { $_.id -eq $entryId })) {
-        $entries += [pscustomobject]@{ id = $entryId; name = 'DeepSeek' }
-        $meta | Add-Member -NotePropertyName 'entries' -NotePropertyValue $entries -Force
-    }
-    $meta | Add-Member -NotePropertyName 'appliedId' -NotePropertyValue $entryId -Force
 }
+# Ensure meta has valid entries array and a DeepSeek entry, and make DeepSeek the applied one.
+if ($null -eq $meta.entries) { $meta | Add-Member -NotePropertyName 'entries' -NotePropertyValue @() -Force }
+$entries = @($meta.entries)
+if (-not ($entries | Where-Object { $_.name -eq 'DeepSeek' -or $_.id -eq $entryId })) {
+    $entries += [pscustomobject]@{ id = $entryId; name = 'DeepSeek' }
+} else {
+    $entries = @($entries | ForEach-Object {
+        if ($_.name -eq 'DeepSeek' -or $_.id -eq $entryId) { [pscustomobject]@{ id = $entryId; name = 'DeepSeek' } } else { $_ }
+    })
+}
+$meta | Add-Member -NotePropertyName 'entries' -NotePropertyValue $entries -Force
+$meta | Add-Member -NotePropertyName 'appliedId' -NotePropertyValue $entryId -Force
 
 $existingKey = $null
 if ($entry.PSObject.Properties.Name -contains 'inferenceGatewayApiKey') {

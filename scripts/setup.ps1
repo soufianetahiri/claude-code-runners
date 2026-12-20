@@ -121,6 +121,7 @@ $repoScripts = $PSScriptRoot
 $launchers = @{
     'claude-anthropic.cmd' = 'anthropic'
     'claude-deepseek.cmd' = 'deepseek'
+    'claude-qwen.cmd' = 'qwen'
 }
 foreach ($entry in $launchers.GetEnumerator()) {
     $runner = Join-Path $repoScripts 'run-claude.ps1'
@@ -129,6 +130,10 @@ foreach ($entry in $launchers.GetEnumerator()) {
     [System.IO.File]::WriteAllText($target, $content, $utf8NoBom)
     Write-Host "Created $target"
 }
+$multiRunner = Join-Path $repoScripts 'run-claude-multi.ps1'
+$multiContent = "@echo off`r`npowershell -NoProfile -ExecutionPolicy Bypass -File `"$multiRunner`" %*`r`n"
+[System.IO.File]::WriteAllText((Join-Path $binDir 'claude-multi.cmd'), $multiContent, $utf8NoBom)
+Write-Host "Created $(Join-Path $binDir 'claude-multi.cmd')"
 
 if ($AddToPath) {
     Write-Step "Adding $binDir to the user PATH"
@@ -151,6 +156,8 @@ Write-Step "Done"
 Write-Host "Run Claude Code with:"
 Write-Host "  claude-deepseek                (DeepSeek, interactive)"
 Write-Host "  claude-anthropic               (Anthropic, interactive)"
+Write-Host "  claude-qwen                    (local Qwen4 engine; configure with setup-claude-qwen.ps1)"
+Write-Host "  claude-multi [dir]             (Anthropic + DeepSeek + local Qwen windows side by side)"
 if (-not $AddToPath) {
     Write-Host ""
     Write-Host "The launchers are in $binDir (not added to PATH)."
@@ -161,3 +168,4 @@ Write-Host "Examples (direct scripts):"
 Write-Host "  & '$repoScripts\run-claude-deepseek.ps1'"
 Write-Host "  & '$repoScripts\run-claude-deepseek.ps1' -p 'Explain this repo'"
 Write-Host "  & '$repoScripts\run-claude-anthropic.ps1' --continue"
+Write-Host "  & '$repoScripts\run-claude-qwen.ps1' -p 'Explain this repo'"

@@ -13,6 +13,44 @@ function Get-DeepSeekKeyFromFile {
     return $null
 }
 
+function Get-QwenConfigPath {
+    return (Join-Path $env:USERPROFILE '.claude-runners\qwen.json')
+}
+
+function Set-JsonProperty {
+    param($Object, [string]$Name, $Value)
+    $Object | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+}
+
+function Get-QwenConfig {
+    # Local Qwen engine settings. Defaults match the finetunning Strata Qwen4 DFlash2 recipe.
+    $config = [pscustomobject]@{
+        baseUrl     = 'http://127.0.0.1:8092'
+        model       = 'qwen4-35b-a3b-unsloth-ud-q4_k_m'
+        startScript = ''
+        stopScript  = ''
+    }
+    $path = Get-QwenConfigPath
+    if (Test-Path -LiteralPath $path) {
+        try {
+            $file = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            foreach ($name in @('baseUrl', 'model', 'startScript', 'stopScript')) {
+                if ($file.PSObject.Properties.Name -contains $name) {
+                    $value = [string]$file.$name
+                    if (-not [string]::IsNullOrWhiteSpace($value)) { $config.$name = $value.Trim() }
+                }
+            }
+        } catch {
+            Write-Warning "Could not read $path : $($_.Exception.Message)"
+        }
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_QWEN_BASE_URL)) { $config.baseUrl = $env:CLAUDE_QWEN_BASE_URL.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_QWEN_MODEL)) { $config.model = $env:CLAUDE_QWEN_MODEL.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_QWEN_START_SCRIPT)) { $config.startScript = $env:CLAUDE_QWEN_START_SCRIPT.Trim() }
+    if (-not [string]::IsNullOrWhiteSpace($env:CLAUDE_QWEN_STOP_SCRIPT)) { $config.stopScript = $env:CLAUDE_QWEN_STOP_SCRIPT.Trim() }
+    return $config
+}
+
 function Get-DesktopBundledClaude {
     $root = Join-Path $env:APPDATA 'Claude\claude-code'
     if (-not (Test-Path -LiteralPath $root)) { return $null }

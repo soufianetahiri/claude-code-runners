@@ -64,6 +64,7 @@ scripts/
   run-claude-anthropic.ps1       Windows shortcut wrapper
   run-claude-deepseek.ps1        Windows shortcut wrapper
   run-claude-qwen.ps1            Windows shortcut wrapper
+  run-claude-qwen-vision.ps1     Windows shortcut wrapper for the Qwen vision engine arm
   run-claude-multi.ps1           Windows: open Anthropic + DeepSeek + Qwen Claude Code windows together
   run-claude.sh                  Main Linux / macOS runner
   run-claude-anthropic.sh        Linux / macOS shortcut wrapper
@@ -74,6 +75,7 @@ scripts/
   run-claude-desktop-anthropic.ps1
   run-claude-desktop-deepseek.ps1
   run-claude-desktop-qwen.ps1
+  run-claude-desktop-qwen-vision.ps1
 ```
 
 ## Prerequisites
@@ -105,6 +107,7 @@ Configure the local Qwen engine (one time; point `-StartScript` at your Strata Q
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-claude-qwen.ps1 `
   -StartScript "D:\ai\OffensiveLab\finetunning\scripts\start-engine-qwen4-dflash2.ps1" `
+  -VisionStartScript "D:\ai\OffensiveLab\finetunning\scripts\start-engine-qwen4-dflash2-vision.ps1" `
   -StopScript  "D:\ai\OffensiveLab\finetunning\scripts\stop-engine.ps1" `
   -AddToPath
 ```
@@ -123,6 +126,7 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 
 # Local Qwen (requires ~/.claude-runners/qwen.json or CLAUDE_QWEN_START_SCRIPT)
 .\scripts\run-claude-qwen.ps1
+.\scripts\run-claude-qwen-vision.ps1    # vision arm (images)
 
 # Or the main runner
 .\scripts\run-claude.ps1 deepseek -- -p "Summarize this repository"
@@ -151,11 +155,13 @@ Open a new shell, then run `claude-deepseek` or `claude-anthropic` (and `claude-
 claude-deepseek
 claude-anthropic
 claude-qwen
+claude-qwen-vision
 
 # One-shot prompt
 claude-deepseek -p "Explain the authentication flow in this repo"
 claude-anthropic -p "Review the last commit"
 claude-qwen -p "Explain this repo"
+claude-qwen-vision -p "Describe the attached screenshot"
 
 # Everything after the provider is passed straight to Claude Code
 claude-deepseek --continue
@@ -236,6 +242,33 @@ When `claude-qwen` starts:
 2. If not `status=ok, loaded=true` and `startScript` exists, it runs `startScript -Detached` and waits for `/health` (Strata launcher allows up to 300 s).
 3. Then it launches Claude Code with the Anthropic endpoint pointed at the local server.
 
+### Local Qwen Vision (separate engine arm)
+
+The default Qwen engine is started without `--vision`, so image uploads return
+`400 this server was started without the vision encoder`. Vision is a **separate engine arm** because
+it needs an extra CPU picture reader and a different config; it shares port `8092` (one engine on the
+GPU at a time):
+
+- `finetunning\configs\asteroid-engine-qwen4-dflash2-vision.json` — copy of the DFlash2 config with
+  `--vision` and a `vision` section (`gpu: false`, CPU reader, 16 threads).
+- `finetunning\scripts\start-engine-qwen4-dflash2-vision.ps1` — starts it and waits for
+  `/health` with `images: true`.
+- `finetunning\engines\strata-0231\build-vision\bin\Release\strata-vision.exe` — the 0.2.31 own-tower
+  picture reader built from `terminal\tools\vision`.
+- `finetunning\models\qwen4-vision\mmproj-BF16.gguf` — the 0.9 GB Qwen4 vision projector.
+
+Add `visionStartScript` to `qwen.json` (done by `setup-claude-qwen.ps1 -VisionStartScript ...`). Then:
+
+```powershell
+claude-qwen-vision            # CLI: uses the vision arm (starts it if stopped)
+claude-desktop-qwen-vision    # Claude Desktop: ensures vision arm is running, then launches the Qwen entry
+```
+
+When a text-only Qwen engine is already running, the vision launchers stop it with `stopScript`
+and start the vision config instead; the reverse (`claude-qwen`) can reuse a running vision engine
+because vision also serves text. The Claude Desktop Qwen entry (`Qwen (local)`, `http://127.0.0.1:8092`)
+is reused — no separate configLibrary entry is needed because the engine now reports `images: true`.
+
 Start/stop the engine manually from the Qwen workspace when needed:
 
 ```powershell
@@ -256,11 +289,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-claude-desktop.ps1 -Add
 
 # Configure the local Qwen entry (one-time; needs the Qwen engine recipe):
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-claude-qwen.ps1 `
-  -StartScript "D:\ai\OffensiveLab\finetunning\scripts\start-engine-qwen4-dflash2.ps1" -AddToPath
+  -StartScript "D:\ai\OffensiveLab\finetunning\scripts\start-engine-qwen4-dflash2.ps1" `
+  -VisionStartScript "D:\ai\OffensiveLab\finetunning\scripts\start-engine-qwen4-dflash2-vision.ps1" `
+  -StopScript "D:\ai\OffensiveLab\finetunning\scripts\stop-engine.ps1" -AddToPath
 
 # Launch / switch modes (updates applied config entry / deploymentMode and restarts Claude Desktop if needed):
 claude-desktop-deepseek      # deploymentMode=3p, applied entry "DeepSeek" -> https://api.deepseek.com/anthropic
 claude-desktop-qwen          # deploymentMode=3p, applied entry "Qwen (local)" -> http://127.0.0.1:8092
+claude-desktop-qwen-vision   # separate launcher: switches/starts the Qwen vision arm (images) then launches Desktop
 claude-desktop-anthropic     # deploymentMode=1p, standard Claude.ai sign-in
 ```
 
@@ -269,6 +305,7 @@ Direct scripts work too:
 ```powershell
 .\scripts\run-claude-desktop-deepseek.ps1
 .\scripts\run-claude-desktop-qwen.ps1
+.\scripts\run-claude-desktop-qwen-vision.ps1
 .\scripts\run-claude-desktop-anthropic.ps1
 ```
 
@@ -338,6 +375,7 @@ If none is found, the runner exits with an install hint. Setup can install Claud
 | `DeepSeek API key not found` | Set `DEEPSEEK_API_KEY` or run setup; the file should be at `~/.claude-runners/deepseek.key`. |
 | `DeepSeek key verification failed` | Check the key at <https://platform.deepseek.com/api_keys>, or rerun setup with `-SkipVerify` / `--skip-verify` when offline. |
 | `Local Qwen engine is not responding at http://127.0.0.1:8092/health` | Start the engine (`start-engine-qwen4-dflash2.ps1 -Detached`), or set `startScript` in `~/.claude-runners/qwen.json` via `setup-claude-qwen.ps1`. Wait 1-3 min for model load. |
+| `400 this server was started without the vision encoder ... cannot read images` | The text-only Qwen arm is running. Use the separate vision launcher (`claude-desktop-qwen-vision` or `claude-qwen-vision`) which stops it and starts the vision config (`start-engine-qwen4-dflash2-vision.ps1`, requires `strata-vision.exe` and `mmproj-BF16.gguf`). |
 | `401` / authentication errors in DeepSeek mode | Make sure no stale `ANTHROPIC_API_KEY` or OAuth token is exported in a wrapper *above* the runner; the runner clears them for its child, but check `CLAUDE_BIN` points at real Claude Code. |
 | `Port 8092 already in use` / two engines | Stop the other arm: `D:\ai\OffensiveLab\asteroid-llm\scripts\stop-engine.ps1` and `D:\ai\OffensiveLab\finetunning\scripts\stop-engine.ps1`. |
 | Windows says scripts are blocked | Use `powershell -ExecutionPolicy Bypass -File .\scripts\run-claude.ps1 ...`, or `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. |
@@ -351,5 +389,5 @@ If none is found, the runner exits with an install hint. Setup can install Claud
 ## Notes
 
 - This repository is not affiliated with Anthropic or DeepSeek.
-- It covers both **Claude Code CLI** (`claude-anthropic` / `claude-deepseek` / `claude-qwen`, plus `claude-multi`) and the **Claude Desktop app on Windows** (`claude-desktop-anthropic` / `claude-desktop-deepseek` / `claude-desktop-qwen`, configured through Claude Desktop's third-party inference settings under `%LOCALAPPDATA%\Claude-3p\configLibrary\`).
+- It covers both **Claude Code CLI** (`claude-anthropic` / `claude-deepseek` / `claude-qwen` / `claude-qwen-vision`, plus `claude-multi`) and the **Claude Desktop app on Windows** (`claude-desktop-anthropic` / `claude-desktop-deepseek` / `claude-desktop-qwen` / `claude-desktop-qwen-vision`, configured through Claude Desktop's third-party inference settings under `%LOCALAPPDATA%\Claude-3p\configLibrary\`).
 - Licensed under the MIT License.

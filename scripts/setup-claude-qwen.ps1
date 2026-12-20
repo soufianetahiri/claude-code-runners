@@ -6,6 +6,7 @@
 
 param(
     [string]$StartScript = '',
+    [string]$VisionStartScript = '',
     [string]$StopScript = '',
     [string]$BaseUrl = 'http://127.0.0.1:8092',
     [string]$Model = 'qwen4-35b-a3b-unsloth-ud-q4_k_m',
@@ -23,16 +24,21 @@ function Write-Step([string]$Message) {
 Write-Step "Saving local Qwen engine configuration"
 $existing = Get-QwenConfig
 if ([string]::IsNullOrWhiteSpace($StartScript) -and -not [string]::IsNullOrWhiteSpace($existing.startScript)) { $StartScript = $existing.startScript }
+if ([string]::IsNullOrWhiteSpace($VisionStartScript) -and -not [string]::IsNullOrWhiteSpace($existing.visionStartScript)) { $VisionStartScript = $existing.visionStartScript }
 if ([string]::IsNullOrWhiteSpace($StopScript) -and -not [string]::IsNullOrWhiteSpace($existing.stopScript)) { $StopScript = $existing.stopScript }
 
 if (-not [string]::IsNullOrWhiteSpace($StartScript) -and -not (Test-Path -LiteralPath $StartScript)) {
     Write-Warning "Start script not found: $StartScript (Claude Code will require the engine to be started manually)."
 }
+if (-not [string]::IsNullOrWhiteSpace($VisionStartScript) -and -not (Test-Path -LiteralPath $VisionStartScript)) {
+    Write-Warning "Vision start script not found: $VisionStartScript (the vision launcher will require the engine to be started manually)."
+}
 $qwenConfig = [pscustomobject]@{
-    baseUrl     = $BaseUrl.TrimEnd('/')
-    model       = $Model
-    startScript = $StartScript
-    stopScript  = $StopScript
+    baseUrl           = $BaseUrl.TrimEnd('/')
+    model             = $Model
+    startScript       = $StartScript
+    visionStartScript = $VisionStartScript
+    stopScript        = $StopScript
 }
 $configDir = Join-Path $env:USERPROFILE '.claude-runners'
 if (-not (Test-Path -LiteralPath $configDir)) { New-Item -ItemType Directory -Path $configDir -Force | Out-Null }
@@ -43,6 +49,7 @@ Write-Host "Wrote $qwenConfigPath"
 Write-Host "Base URL : $($qwenConfig.baseUrl)"
 Write-Host "Model    : $($qwenConfig.model)"
 if ($qwenConfig.startScript) { Write-Host "Start    : $($qwenConfig.startScript)" }
+if ($qwenConfig.visionStartScript) { Write-Host "Vision   : $($qwenConfig.visionStartScript)" }
 if ($qwenConfig.stopScript) { Write-Host "Stop     : $($qwenConfig.stopScript)" }
 
 Write-Step "Creating launchers"
@@ -50,7 +57,9 @@ $binDir = Join-Path $configDir 'bin'
 if (-not (Test-Path -LiteralPath $binDir)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
 $launchers = @{
     'claude-qwen.cmd' = "`"$PSScriptRoot\run-claude.ps1`" qwen %*"
+    'claude-qwen-vision.cmd' = "`"$PSScriptRoot\run-claude.ps1`" qwen-vision %*"
     'claude-desktop-qwen.cmd' = "`"$PSScriptRoot\run-claude-desktop.ps1`" qwen %*"
+    'claude-desktop-qwen-vision.cmd' = "`"$PSScriptRoot\run-claude-desktop.ps1`" qwen-vision %*"
     'claude-multi.cmd' = "`"$PSScriptRoot\run-claude-multi.ps1`" %*"
 }
 foreach ($entry in $launchers.GetEnumerator()) {
@@ -149,9 +158,12 @@ if ($desktopAvailable) {
 Write-Step "Done"
 Write-Host "Run Claude Code with local Qwen:"
 Write-Host "  claude-qwen"
+Write-Host "  claude-qwen-vision           (separate engine arm with CPU vision reader; supports images)"
 Write-Host "Run Claude Desktop with local Qwen:"
 Write-Host "  claude-desktop-qwen"
+Write-Host "  claude-desktop-qwen-vision   (starts/switches to the vision engine arm)"
 Write-Host "Run Anthropic + DeepSeek + local Qwen Claude Code windows together:"
 Write-Host "  claude-multi"
 Write-Host ""
-Write-Host "If the engine is stopped, claude-qwen starts it with the configured start script (1-3 min)."
+Write-Host "If the engine is stopped, claude-qwen / claude-qwen-vision start it with the configured start script (1-3 min)."
+Write-Host "The vision launcher stops a text-only Qwen engine first, then starts the vision config."

@@ -1,19 +1,20 @@
 #requires -Version 5.1
-# Launch the Claude Desktop app in Anthropic (Claude.ai), DeepSeek or local Qwen mode.
+# Launch the Claude Desktop app in Anthropic (Claude.ai), DeepSeek or local Qwen (text/vision) mode.
 # Switches the applied configLibrary entry and deploymentMode, then restarts the app if needed.
-# Usage: run-claude-desktop.ps1 <anthropic|deepseek|qwen>
+# Usage: run-claude-desktop.ps1 <anthropic|deepseek|qwen|qwen-vision>
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'claude-common.ps1')
 
 function Show-Usage {
     Write-Host @"
-Usage: run-claude-desktop.ps1 <anthropic|deepseek|qwen>
+Usage: run-claude-desktop.ps1 <anthropic|deepseek|qwen|qwen-vision>
 
 Modes:
-  deepseek    Claude Desktop uses the DeepSeek Anthropic-compatible gateway (deploymentMode=3p)
-  qwen        Claude Desktop uses the local Qwen4 engine gateway (default http://127.0.0.1:8092)
-  anthropic   Claude Desktop uses Claude.ai sign-in (deploymentMode=1p)
+  deepseek     Claude Desktop uses the DeepSeek Anthropic-compatible gateway (deploymentMode=3p)
+  qwen         Claude Desktop uses the local Qwen4 engine gateway (default http://127.0.0.1:8092)
+  qwen-vision  Starts/uses the separate Qwen4 vision engine arm (CPU image reader) and launches Claude Desktop
+  anthropic    Claude Desktop uses Claude.ai sign-in (deploymentMode=1p)
 
 The script updates the applied entry in %LOCALAPPDATA%\Claude-3p\configLibrary and restarts
 Claude Desktop if the provider or deployment mode changed.
@@ -57,6 +58,8 @@ function Get-ClaudeDesktopAppId {
 }
 
 function Start-ClaudeDesktop {
+    # Launching an already-running Store app through shell:AppsFolder can block; it is already up.
+    if (@(Get-ClaudeDesktopProcesses).Count -gt 0) { return }
     $appId = Get-ClaudeDesktopAppId
     if (-not $appId) {
         throw "Claude Desktop app was not found. Install it from https://claude.com/download, then retry."
@@ -107,8 +110,8 @@ if ($all.Count -eq 0 -or $all[0] -in @('-h', '--help', 'help')) {
     exit 0
 }
 $mode = ([string]$all[0]).ToLowerInvariant()
-if ($mode -notin @('anthropic', 'deepseek', 'qwen')) {
-    [Console]::Error.WriteLine("Unknown mode '$mode'. Use 'anthropic', 'deepseek' or 'qwen'.")
+if ($mode -notin @('anthropic', 'deepseek', 'qwen', 'qwen-vision')) {
+    [Console]::Error.WriteLine("Unknown mode '$mode'. Use 'anthropic', 'deepseek', 'qwen' or 'qwen-vision'.")
     Show-Usage
     exit 2
 }
@@ -117,7 +120,7 @@ $lib = Join-Path $env:LOCALAPPDATA 'Claude-3p\configLibrary'
 $metaPath = Join-Path $lib '_meta.json'
 
 if (-not (Test-Path -LiteralPath $metaPath)) {
-    if ($mode -in @('deepseek', 'qwen')) {
+    if ($mode -in @('deepseek', 'qwen', 'qwen-vision')) {
         $setupScript = if ($mode -eq 'deepseek') { 'setup-claude-desktop.ps1' } else { 'setup-claude-qwen.ps1' }
         [Console]::Error.WriteLine("Claude Desktop is not configured for $mode yet. Run scripts/$setupScript first.")
         exit 2
@@ -125,6 +128,16 @@ if (-not (Test-Path -LiteralPath $metaPath)) {
     Write-Host "Launching Claude Desktop in Anthropic mode..."
     Start-ClaudeDesktop
     exit 0
+}
+
+if ($mode -eq 'qwen-vision') {
+    try {
+        $qwenEngine = Get-QwenConfig
+        Start-QwenEngine $qwenEngine -Vision | Out-Null
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
 }
 
 $meta = Read-JsonFile $metaPath
@@ -167,7 +180,7 @@ if ($mode -eq 'deepseek') {
         exit 1
     }
     $targetEntry = Read-JsonFile $targetPath
-} elseif ($mode -eq 'qwen') {
+} elseif ($mode -in @('qwen', 'qwen-vision')) {
     $targetId = Find-EntryByName $entries 'Qwen (local)'
     if (-not $targetId -or -not (Test-Path -LiteralPath (Join-Path $lib "$targetId.json"))) {
         $qwen = Get-QwenConfig
@@ -227,6 +240,7 @@ if ($entryChanged -or $metaChanged) {
 switch ($mode) {
     'deepseek' { Write-Host "Launching Claude Desktop in DeepSeek mode..." }
     'qwen' { Write-Host "Launching Claude Desktop in local Qwen mode..." }
+    'qwen-vision' { Write-Host "Launching Claude Desktop in local Qwen Vision mode..." }
     default { Write-Host "Launching Claude Desktop in Anthropic (Claude.ai) mode..." }
 }
 Start-ClaudeDesktop

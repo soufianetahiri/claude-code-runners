@@ -1,23 +1,24 @@
 #requires -Version 5.1
-# Claude Code runner: official Anthropic, DeepSeek or local Qwen in the same terminal.
-# Usage: run-claude.ps1 <anthropic|deepseek|qwen> [--] [claude args...]
+# Claude Code runner: official Anthropic, DeepSeek or local Qwen (text or vision) in the same terminal.
+# Usage: run-claude.ps1 <anthropic|deepseek|qwen|qwen-vision> [--] [claude args...]
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'claude-common.ps1')
 
 function Show-Usage {
     Write-Host @"
-Usage: run-claude.ps1 <anthropic|deepseek|qwen> [--] [claude args...]
+Usage: run-claude.ps1 <anthropic|deepseek|qwen|qwen-vision> [--] [claude args...]
 
 Providers:
-  anthropic   Claude Code against Anthropic (Claude subscription login or ANTHROPIC_API_KEY)
-  deepseek    Claude Code against DeepSeek's Anthropic-compatible endpoint
-  qwen        Claude Code against the local Qwen4 engine (default http://127.0.0.1:8092)
+  anthropic    Claude Code against Anthropic (Claude subscription login or ANTHROPIC_API_KEY)
+  deepseek     Claude Code against DeepSeek's Anthropic-compatible endpoint
+  qwen         Claude Code against the local Qwen4 engine (default http://127.0.0.1:8092)
+  qwen-vision  Local Qwen4 engine with the CPU vision reader (separate engine arm; supports images)
 
 Environment:
   CLAUDE_BIN          Explicit path to the Claude Code executable
   DEEPSEEK_API_KEY    DeepSeek API key (otherwise read from ~/.claude-runners/deepseek.key)
-  CLAUDE_QWEN_BASE_URL / CLAUDE_QWEN_MODEL / CLAUDE_QWEN_START_SCRIPT
+  CLAUDE_QWEN_BASE_URL / CLAUDE_QWEN_MODEL / CLAUDE_QWEN_START_SCRIPT / CLAUDE_QWEN_VISION_START_SCRIPT
 
 Qwen settings are read from ~/.claude-runners/qwen.json (written by setup-claude-qwen.ps1).
 If the local engine is down and a start script is configured, the runner starts it (-Detached).
@@ -36,8 +37,8 @@ if ($all.Count -eq 0 -or $all[0] -in @('-h', '--help', 'help')) {
 }
 
 $provider = ([string]$all[0]).ToLowerInvariant()
-if ($provider -notin @('anthropic', 'deepseek', 'qwen')) {
-    [Console]::Error.WriteLine("Unknown provider '$provider'. Use 'anthropic', 'deepseek' or 'qwen'.")
+if ($provider -notin @('anthropic', 'deepseek', 'qwen', 'qwen-vision')) {
+    [Console]::Error.WriteLine("Unknown provider '$provider'. Use 'anthropic', 'deepseek', 'qwen' or 'qwen-vision'.")
     Show-Usage
     exit 2
 }
@@ -99,28 +100,16 @@ if ($provider -eq 'deepseek') {
     $env:CLAUDE_CODE_SUBAGENT_MODEL = 'claude-sonnet-5'
     $env:CLAUDE_CODE_EFFORT_LEVEL = 'max'
     $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW = '786432'
-} elseif ($provider -eq 'qwen') {
+} elseif ($provider -in @('qwen', 'qwen-vision')) {
     Remove-Item -Path 'Env:ANTHROPIC_API_KEY' -ErrorAction SilentlyContinue
     $qwen = Get-QwenConfig
     $baseUrl = $qwen.baseUrl.TrimEnd('/')
-    $healthUrl = "$baseUrl/health"
-
-    $health = $null
-    try { $health = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 2 } catch { $health = $null }
-    if (-not $health -or [string]$health.status -ne 'ok' -or -not $health.loaded) {
-        if (-not [string]::IsNullOrWhiteSpace($qwen.startScript) -and (Test-Path -LiteralPath $qwen.startScript)) {
-            Write-Host "Local Qwen engine is not running. Starting it (can take 1-3 min)..."
-            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $qwen.startScript -Detached
-            if ($LASTEXITCODE -ne 0) {
-                [Console]::Error.WriteLine("Failed to start the local Qwen engine (exit $LASTEXITCODE). Check $($qwen.startScript) and its logs.")
-                exit 1
-            }
-            try { $health = Invoke-RestMethod -Uri $healthUrl -TimeoutSec 5 } catch { $health = $null }
-        }
-        if (-not $health -or [string]$health.status -ne 'ok' -or -not $health.loaded) {
-            [Console]::Error.WriteLine("Local Qwen engine is not responding at $healthUrl. Start it, or configure startScript in ~/.claude-runners/qwen.json (run setup-claude-qwen.ps1).")
-            exit 2
-        }
+    $isVision = ($provider -eq 'qwen-vision')
+    try {
+        $health = Start-QwenEngine $qwen -Vision:$isVision
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 2
     }
 
     # Strata serves its loaded model for generic (non-Strata) model IDs. Claude Code

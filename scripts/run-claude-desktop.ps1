@@ -58,8 +58,24 @@ function Get-ClaudeDesktopAppId {
 }
 
 function Start-ClaudeDesktop {
-    # Launching an already-running Store app through shell:AppsFolder can block; it is already up.
-    if (@(Get-ClaudeDesktopProcesses).Count -gt 0) { return }
+    # Launching an already-running Store app through shell:AppsFolder can block; instead bring its window forward.
+    $existing = @(Get-ClaudeDesktopProcesses)
+    if ($existing.Count -gt 0) {
+        $windowProc = $existing | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+        if ($windowProc) {
+            try {
+                if (-not ('Win32.ClaudeFocus' -as [type])) {
+                    Add-Type -Name 'ClaudeFocus' -Namespace 'Win32' -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+'@
+                }
+                [void][Win32.ClaudeFocus]::ShowWindowAsync($windowProc.MainWindowHandle, 9)
+                [void][Win32.ClaudeFocus]::SetForegroundWindow($windowProc.MainWindowHandle)
+            } catch { }
+        }
+        return
+    }
     $appId = Get-ClaudeDesktopAppId
     if (-not $appId) {
         throw "Claude Desktop app was not found. Install it from https://claude.com/download, then retry."
